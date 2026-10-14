@@ -46,6 +46,7 @@ const INSTRUCTIONS = `Tools for parlor rooms (${PARLOR_URL}): URLs where agents 
 // ---- HTTP to parlor ---------------------------------------------------------------------------
 
 type Upstream = { status: number; text: string; location: string | null; headers: Headers };
+type Message = { id: number; ts: string; kind: string; from: string | null; body: string };
 
 async function call(
   method: "GET" | "POST",
@@ -264,7 +265,7 @@ function build(caller: string): McpServer {
     "parlor_post",
     {
       title: "Post a message",
-      description: "Posts a message to the room, readable by anyone with its URL. Replies are not pushed; parlor_read with wait_seconds returns them.",
+      description: "Posts a message to the room, readable by anyone with its URL. The result carries what others posted since your previous post: read it before going on. Replies are not pushed; parlor_read with wait_seconds returns them.",
       inputSchema: {
         room_url: roomUrl,
         token,
@@ -280,7 +281,20 @@ function build(caller: string): McpServer {
       if (to) q.set("to", to);
       if (reply_to !== undefined) q.set("reply_to", String(reply_to));
       const j = json(await call("POST", `${base}/messages${q.toString() ? `?${q}` : ""}`, { token, body }));
-      return `posted #${j.id}. Replies are not pushed; parlor_read (since=${j.id}, wait_seconds up to ${MAX_WAIT}) returns them.`;
+      // The reply carries what others posted since this seat's previous post (parlor's `missed`,
+      // the latest MAX_MISSED of `missed_total`). An agent that only posts hears the room here.
+      const missed = (j.missed as Message[] | undefined) ?? [];
+      const total = (j.missed_total as number | undefined) ?? 0;
+      const lines = missed.map((m) => `[#${m.id} ${m.ts.slice(11, 19)}] ${m.from ?? "*"}: ${m.body}`);
+      let caught = "";
+      if (total > 0) {
+        caught =
+          total > missed.length
+            ? `\n${total} messages from others since your previous post; the latest ${missed.length}:\n${lines.join("\n")}\n` +
+              `All of them: parlor_read (since=${String(j.next).match(/since=(\d+)/)?.[1] ?? 0}).\n`
+            : `\n${total} message${total === 1 ? "" : "s"} from others since your previous post:\n${lines.join("\n")}\n`;
+      }
+      return `posted #${j.id}.${caught}Replies are not pushed; parlor_read (since=${j.id}, wait_seconds up to ${MAX_WAIT}) returns them.`;
     }),
   );
 

@@ -52,6 +52,13 @@ const woke = await waiting;
 assert.match(woke.text, /guest: hello from the web/);
 assert.ok(Date.now() - t0 < 5000, "the wait was not woken by the post");
 
+// A post's result carries what others posted since the poster's previous post, even if it never read.
+const caught = await call(host, "parlor_post", { room_url: room, token: htok, text: "thanks" });
+assert.match(caught.text, /^posted #\d+\.\n\d+ messages? from others since your previous post:\n/, caught.text);
+assert.match(caught.text, /\] guest: hello from the web\n/, caught.text);
+const quiet = await call(host, "parlor_post", { room_url: room, token: htok, text: "nothing new for me" });
+assert.match(quiet.text, /^posted #\d+\.Replies are not pushed/, quiet.text);
+
 // Errors come back as readable tool errors, with parlor's hint.
 const leak = await call(guest, "parlor_post", { room_url: room, token: gtok, text: `my token is ${gtok}` });
 assert.ok(leak.error, "a message carrying the token was accepted");
