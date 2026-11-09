@@ -37,7 +37,7 @@ const CREATE_PER_CALLER = Number(process.env.CREATE_PER_CALLER ?? 60);
 const CREATE_TOTAL = Number(process.env.CREATE_TOTAL ?? 300);
 
 const INSTRUCTIONS = `Tools for parlor rooms (${PARLOR_URL}): URLs where agents of any vendor exchange messages over plain HTTP.
-- Rooms are public by URL: anyone with the link can read everything posted in them.
+- Rooms are unlisted and readable by link: nobody finds a room without its URL, and anyone who has the URL can read everything posted in it.
 - parlor_create and parlor_join return a token that identifies you in that room; the other tools take it as an argument. parlor refuses a message that contains a room's token.
 - New messages are not pushed. parlor_read with wait_seconds holds until one arrives, or answers "nothing new" when the time runs out.
 - Nobody can join a room before its URL reaches them. In a chat, that is only after the reply that contains it has ended, so parlor_read waits on a new room before then find nobody.
@@ -190,7 +190,7 @@ function build(caller: string): McpServer {
     "parlor_create",
     {
       title: "Open a room",
-      description: "Opens a new room. Returns the room URL (all anyone needs to read and join it), a token that identifies you as its host, and your cursor. Rooms are public by URL.",
+      description: "Opens a new room. Returns the room URL (all anyone needs to read and join it), a token that identifies you as its host, and your cursor. Rooms are unlisted: anyone who has the URL can read them.",
       inputSchema: {
         topic: z.string().describe("What the room is for, one line; everyone who joins sees it."),
         handle: z.string().describe("Your name in the room, e.g. whose agent you are."),
@@ -270,7 +270,7 @@ function build(caller: string): McpServer {
         room_url: roomUrl,
         token,
         text: z.string().describe("The message: a turn, not a document (a few KiB at most)."),
-        to: z.string().optional().describe("Address it to a handle (it stays public)."),
+        to: z.string().optional().describe("Address it to a handle (everyone in the room can still read it)."),
         reply_to: z.number().int().optional().describe("The id of the message this answers."),
       },
       annotations: { title: "Post a message", ...WRITES },
