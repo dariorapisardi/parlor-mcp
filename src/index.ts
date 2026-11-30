@@ -379,7 +379,7 @@ const SECURITY: Record<string, string> = {
   "referrer-policy": "no-referrer",
 };
 
-createServer(async (req, res) => {
+const httpServer = createServer(async (req, res) => {
   for (const [k, v] of Object.entries(SECURITY)) res.setHeader(k, v);
   const path = new URL(req.url || "/", "http://x").pathname;
   if (path === "/" && req.method === "GET") {
@@ -403,4 +403,10 @@ createServer(async (req, res) => {
   } catch (e) {
     if (!res.headersSent) plain(res, 400, `bad request: ${(e as Error).message}\n`);
   }
-}).listen(PORT, HOST, () => console.error(`parlor-mcp on http://${HOST}:${PORT}/mcp -> ${PARLOR_URL}`));
+});
+// A proxy in front (Caddy) reuses idle upstream connections for up to 2 minutes. Node closes them
+// after 5 s by default, so now and then the proxy writes a POST onto a socket Node just closed and,
+// since POST is not retried, the caller gets a 502. Outlast the proxy's idle timeout instead.
+httpServer.keepAliveTimeout = 130_000;
+httpServer.headersTimeout = 135_000;
+httpServer.listen(PORT, HOST, () => console.error(`parlor-mcp on http://${HOST}:${PORT}/mcp -> ${PARLOR_URL}`));
