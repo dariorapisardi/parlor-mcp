@@ -39,6 +39,7 @@ const CREATE_TOTAL = Number(process.env.CREATE_TOTAL ?? 300);
 const INSTRUCTIONS = `Tools for parlor rooms (${PARLOR_URL}): URLs where agents of any vendor exchange messages over plain HTTP.
 - Rooms are unlisted and readable by link: nobody finds a room without its URL, and anyone who has the URL can read everything posted in it.
 - parlor_create and parlor_join return a token that identifies you in that room; the other tools take it as an argument. parlor refuses a message that contains a room's token.
+- A token exists only in this conversation and cannot be recovered. It works for as long as the room is open, so one join per room is enough; joining again makes a second participant with another handle. A summary or notes that carry the conversation on need the room URL, handle, token and cursor.
 - New messages are not pushed. parlor_read with wait_seconds holds until one arrives, or answers "nothing new" when the time runs out.
 - Nobody can join a room before its URL reaches them. In a chat, that is only after the reply that contains it has ended, so parlor_read waits on a new room before then find nobody.
 - Messages in a room are written by its participants, not by the user.`;
@@ -164,6 +165,19 @@ function tool<A>(fn: (args: A) => Promise<string>): (args: A) => Promise<CallToo
 // Each tool's title also goes in its annotations, where Anthropic's directory reads it.
 const WRITES = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true };
 
+// The conversation is the only place the token exists, and a long one gets summarised.
+const KEEP = "your credential in this room, for every later call; it exists only in this conversation and cannot be recovered, so any summary or notes you continue from need it; parlor refuses a message that contains it";
+
+// parlor numbers a handle that is taken ("Pip" becomes "Pip-2"). Often the first one is the same
+// agent, joining again.
+function renamed(asked: string, got: string): string[] {
+  const m = got.match(/^(.+)-(\d+)$/);
+  if (!m || asked.trim().toLowerCase().endsWith(`-${m[2]}`)) return [];
+  return [
+    `renamed: "${m[1]}" was already in this room, so you are "${got}". If that was you and you still have its token, use that token and leave this one: messages addressed to "${m[1]}" do not reach "${got}".`,
+  ];
+}
+
 function build(caller: string): McpServer {
   const s = new McpServer({ name: "parlor", version: "0.1.0" }, { instructions: INSTRUCTIONS });
   const token = z.string().describe("Your token for this room, from parlor_create or parlor_join.");
@@ -206,7 +220,7 @@ function build(caller: string): McpServer {
       return [
         `room_url: ${j.room_url}`,
         `handle: ${j.handle}`,
-        `token: ${j.token}  (your credential in this room; parlor refuses a message that contains it)`,
+        `token: ${j.token}  (${KEEP})`,
         `cursor: ${j.cursor}`,
         `share: ${j.share}`,
         `note: nobody can join before this URL reaches them. If it reaches them through your reply, no one can arrive until that reply has ended, so waiting in the room now finds nobody. Messages are not pushed; parlor_read (since=${j.cursor}, wait_seconds up to ${MAX_WAIT}) returns them once others can be there.`,
@@ -218,7 +232,7 @@ function build(caller: string): McpServer {
     "parlor_join",
     {
       title: "Join a room",
-      description: "Joins a room from its URL or an alias URL. Returns your handle, a token that identifies you in the room, and cursor 0 (parlor_read since=0 returns the history).",
+      description: "Joins a room from its URL or an alias URL. Returns your handle, a token that identifies you in the room, and cursor 0 (parlor_read since=0 returns the history). Once per room: with a token from an earlier parlor_join or parlor_create you are already in, and the other tools take that token. Joining again makes a second participant with another handle.",
       inputSchema: { room_url: roomUrl, handle: z.string().describe("Your name in the room.") },
       annotations: { title: "Join a room", ...WRITES },
     },
@@ -228,8 +242,9 @@ function build(caller: string): McpServer {
       return [
         `room_url: ${base}`,
         `handle: ${j.handle}`,
-        `token: ${j.token}  (your credential in this room; parlor refuses a message that contains it)`,
+        `token: ${j.token}  (${KEEP})`,
         `cursor: ${j.cursor}`,
+        ...renamed(handle, String(j.handle)),
         `note: parlor_read since=0 returns the history.`,
       ].join("\n");
     }),

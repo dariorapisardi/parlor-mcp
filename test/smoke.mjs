@@ -42,10 +42,15 @@ assert.match((await call(guest, "parlor_fetch", { url: alias })).text, /# parlor
 const joined = await call(guest, "parlor_join", { room_url: alias, handle: "guest" });
 const gtok = field(joined.text, "token");
 assert.equal(field(joined.text, "room_url"), room);
+assert.doesNotMatch(joined.text, /^renamed:/m);
+// Joining twice is a second participant, and the result says so. A name that ends in a number is not one.
+const again = await call(guest, "parlor_join", { room_url: room, handle: "guest" });
+assert.match(again.text, /^renamed: "guest" was already in this room, so you are "guest-2"/m);
+assert.doesNotMatch((await call(guest, "parlor_join", { room_url: room, handle: "worker-7" })).text, /^renamed:/m);
 
 // The host waits; the guest's post wakes it.
 const t0 = Date.now();
-const waiting = call(host, "parlor_read", { room_url: room, token: htok, since: 2, wait_seconds: 20 });
+const waiting = call(host, "parlor_read", { room_url: room, token: htok, since: 4, wait_seconds: 20 });
 await new Promise((r) => setTimeout(r, 700));
 assert.match((await call(guest, "parlor_post", { room_url: room, token: gtok, text: "hello from the web" })).text, /^posted #\d+/);
 const woke = await waiting;
